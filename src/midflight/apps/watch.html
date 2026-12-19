@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>midflight</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; font: 14px/1.45 var(--font-sans, system-ui, sans-serif);
+         color: var(--color-text-primary, CanvasText); background: transparent; }
+  .wrap { padding: 12px 14px; display: grid; gap: 10px; }
+  header { display: flex; align-items: center; gap: 8px; }
+  h1 { font-size: 15px; margin: 0; flex: 1; }
+  .state { font-size: 12px; padding: 2px 8px; border-radius: 999px;
+           border: 1px solid var(--color-border-primary, #8884); }
+  .state.working { color: #2563eb; } .state.completed { color: #16a34a; }
+  .state.failed, .state.cancelled { color: #dc2626; }
+  .bar { height: 6px; border-radius: 3px; background: #8883; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: #4f7cff; transition: width .3s; }
+  ol { margin: 0; padding-left: 20px; max-height: 140px; overflow: auto; }
+  pre { margin: 0; max-height: 120px; overflow: auto; font-size: 12px; padding: 8px;
+        border-radius: 6px; background: #8881; white-space: pre-wrap; }
+  .shots { display: flex; gap: 8px; overflow-x: auto; }
+  figure { margin: 0; flex: 0 0 auto; } figure img { height: 90px; border-radius: 6px; display: block; }
+  figcaption { font-size: 11px; opacity: .7; }
+  button { font: inherit; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+           border: 1px solid var(--color-border-primary, #8886); background: transparent; color: inherit; }
+  .muted { opacity: .7; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1 id="title">Waiting for a task</h1><span id="state" class="state">connecting</span>
+    <button id="cancel" hidden>Cancel</button></header>
+  <div class="bar"><div id="progress"></div></div>
+  <ol id="steps"></ol>
+  <div class="shots" id="shots"></div>
+  <pre id="log"></pre>
+  <div class="muted" id="note"></div>
+</div>
+<script>
+(() => {
+  // Minimal MCP Apps bridge (View <-> Host JSON-RPC over postMessage, spec 2026-01-26).
+  let nextId = 1;
+  const pending = new Map();
+  const send = (msg) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    send({ id, method, params });
+  });
+  const notify = (method, params) => send({ method, params });
+
+  const $ = (id) => document.getElementById(id);
+  const TERMINAL = new Set(["completed", "failed", "cancelled"]);
+  let taskId = null, afterSeq = 0, polling = false, timer = null;
+
+  function onToolResult(result) {
+    const sc = result && result.structuredContent;
+    if (!sc || !sc.task_id || sc.task_id === taskId) return;
+    taskId = sc.task_id; afterSeq = 0;
+    $("steps").textContent = ""; $("shots").textContent = ""; $("log").textContent = "";
+    $("title").textContent = sc.title || "Task";
+    poll();
+  }
+
+  function render(page) {
+    $("title").textContent = page.title;
+    const st = $("state"); st.textContent = page.state; st.className = "state " + page.state;
+    $("cancel").hidden = TERMINAL.has(page.state) || page.cancel_requested;
+    if (page.cancel_requested && !TERMINAL.has(page.state)) $("note").textContent = "Cancel requested";
+    if (page.dropped) $("note").textContent = page.dropped + " older records not shown";
+    for (const r of page.records) {
+      if (r.kind === "step" || r.kind === "status") {
+        const li = document.createElement("li"); li.textContent = r.text; $("steps").appendChild(li);
+        li.scrollIntoView({ block: "nearest" });
+      } else if (r.kind === "log") {
+        $("log").textContent += r.text + "\n"; $("log").scrollTop = $("log").scrollHeight;
+      } else if (r.kind === "image") {
+        const src = String((r.data || {}).src || "");
+        if (!/^(data:image\/|https:\/\/)/.test(src)) continue;  // only pictures, never scripts
+        const fig = document.createElement("figure"), img = document.createElement("img");
+        img.src = src; img.alt = r.text; fig.appendChild(img);
+        const cap = document.createElement("figcaption"); cap.textContent = r.text; fig.appendChild(cap);
+        $("shots").appendChild(fig); fig.scrollIntoView({ inline: "end" });
+      } else if (r.kind === "metric" && r.data && r.data.total) {
+        $("progress").style.width = Math.min(100, 100 * r.data.value / r.data.total) + "%";
+      }
+    }
+  }
+
+  async function poll() {
+    if (!taskId || polling) return;
+    polling = true; clearTimeout(timer);
+    try {
+      const res = await request("tools/call",
+        { name: "read_task_log", arguments: { task_id: taskId, after_seq: afterSeq } });
+      const page = res.structuredContent || JSON.parse((res.content || [{}])[0].text || "{}");
+      if (res.isError) throw new Error("read failed");
+      render(page); afterSeq = page.next_seq;
+      if (!TERMINAL.has(page.state)) timer = setTimeout(poll, page.records.length ? 600 : 1500);
+    } catch (e) {
+      $("note").textContent = "Lost contact with the server, retrying";
+      timer = setTimeout(poll, 4000);
+    } finally { polling = false; }
+  }
+
+  $("cancel").addEventListener("click", async () => {
+    $("cancel").disabled = true;
+    try { await request("tools/call", { name: "request_cancel", arguments: { task_id: taskId } }); }
+    finally { $("cancel").disabled = false; poll(); }
+  });
+
+  window.addEventListener("message", (ev) => {
+    if (ev.source !== window.parent) return;
+    const m = ev.data; if (!m || m.jsonrpc !== "2.0") return;
+    if (m.id !== undefined && pending.has(m.id)) {
+      const p = pending.get(m.id); pending.delete(m.id);
+      m.error ? p.reject(m.error) : p.resolve(m.result);
+    } else if (m.method === "ui/notifications/tool-result") {
+      onToolResult(m.params);
+    }
+  });
+
+  new ResizeObserver(() => notify("ui/notifications/size-changed",
+    { width: document.body.scrollWidth, height: document.body.scrollHeight })).observe(document.body);
+
+  request("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    clientInfo: { name: "midflight", version: "0.1.0" },
+    capabilities: {},
+    appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+  }).then(() => { notify("ui/notifications/initialized"); $("state").textContent = "waiting"; })
+    .catch(() => { $("note").textContent = "This host didn't start the view."; });
+})();
+</script>
+</body>
+</html>
