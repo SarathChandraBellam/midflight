@@ -26,6 +26,11 @@
   button { font: inherit; padding: 4px 10px; border-radius: 6px; cursor: pointer;
            border: 1px solid var(--color-border-primary, #8886); background: transparent; color: inherit; }
   .muted { opacity: .7; font-size: 12px; }
+  .ask { border: 1px solid #e2a03f; border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
+  .ask .q { font-weight: 600; } .ask .opts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ask input { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid #8886;
+               background: transparent; color: inherit; flex: 1; }
+  .state.input_required { color: #b45309; }
 </style>
 </head>
 <body>
@@ -33,6 +38,7 @@
   <header><h1 id="title">Waiting for a task</h1><span id="state" class="state">connecting</span>
     <button id="cancel" hidden>Cancel</button></header>
   <div class="bar"><div id="progress"></div></div>
+  <div class="ask" id="ask" hidden><div class="q" id="askq"></div><div class="opts" id="askopts"></div></div>
   <ol id="steps"></ol>
   <div class="shots" id="shots"></div>
   <pre id="log"></pre>
@@ -53,7 +59,35 @@
 
   const $ = (id) => document.getElementById(id);
   const TERMINAL = new Set(["completed", "failed", "cancelled"]);
-  let taskId = null, afterSeq = 0, polling = false, timer = null;
+  let taskId = null, afterSeq = 0, polling = false, timer = null, openAsk = null;
+
+  function showAsk(r) {
+    openAsk = (r.data || {}).ask_id || null;
+    $("askq").textContent = r.text;
+    const box = $("askopts"); box.textContent = "";
+    const opts = Array.isArray((r.data || {}).options) ? r.data.options : [];
+    const submit = async (answer, el) => {
+      if (!openAsk) return;
+      el.disabled = true;
+      try {
+        await request("tools/call", { name: "answer_task",
+          arguments: { task_id: taskId, ask_id: openAsk, answer: String(answer) } });
+      } catch (e) { $("note").textContent = "Couldn't send the answer"; el.disabled = false; return; }
+      $("ask").hidden = true; openAsk = null; poll();
+    };
+    if (opts.length) {
+      for (const o of opts) {
+        const b = document.createElement("button"); b.textContent = String(o);
+        b.addEventListener("click", () => submit(o, b)); box.appendChild(b);
+      }
+    } else {
+      const input = document.createElement("input"); input.maxLength = 500;
+      const b = document.createElement("button"); b.textContent = "Send";
+      b.addEventListener("click", () => input.value.trim() && submit(input.value.trim(), b));
+      box.appendChild(input); box.appendChild(b);
+    }
+    $("ask").hidden = false;
+  }
 
   function onToolResult(result) {
     const sc = result && result.structuredContent;
@@ -83,10 +117,13 @@
         img.src = src; img.alt = r.text; fig.appendChild(img);
         const cap = document.createElement("figcaption"); cap.textContent = r.text; fig.appendChild(cap);
         $("shots").appendChild(fig); fig.scrollIntoView({ inline: "end" });
+      } else if (r.kind === "ask") {
+        showAsk(r);
       } else if (r.kind === "metric" && r.data && r.data.total) {
         $("progress").style.width = Math.min(100, 100 * r.data.value / r.data.total) + "%";
       }
     }
+    if (page.state !== "input_required") { $("ask").hidden = true; openAsk = null; }
   }
 
   async function poll() {

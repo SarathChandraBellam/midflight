@@ -61,3 +61,38 @@ async def test_cancel_from_view_stops_the_task() -> None:
                 break
             await asyncio.sleep(0.02)
         assert page.state == "cancelled"
+
+
+async def test_task_asks_and_view_answers() -> None:
+    log = InMemoryTaskLog()
+    async with Client(_server(log)) as client:
+        task = await call_tool_task(
+            client, "demo_run", {"steps": 4, "seconds_per_step": 0.01, "ask": True}
+        )
+        ask_id = None
+        for _ in range(200):
+            await asyncio.sleep(0.02)
+            if await log.latest("anonymous") != task.task_id:
+                continue
+            page = await log.read(task.task_id, "anonymous")
+            asks = [r for r in page.records if r.kind == "ask"]
+            if asks and page.state == "input_required":
+                ask_id = asks[-1].data["ask_id"]
+                break
+        assert ask_id is not None
+
+        bad = await client.call_tool(
+            "answer_task",
+            {"task_id": task.task_id, "ask_id": ask_id, "answer": "Maybe"},
+            raise_on_error=False,
+        )
+        assert bad.is_error
+
+        await client.call_tool(
+            "answer_task", {"task_id": task.task_id, "ask_id": ask_id, "answer": "Stop here"}
+        )
+        result = await task.result()
+        assert "stopped after 2 of 4" in str(result.data)
+        final = await log.read(task.task_id, "anonymous")
+        assert final.state == "completed"
+        assert any(r.text == "Answered: Stop here" for r in final.records)

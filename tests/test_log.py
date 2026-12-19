@@ -2,54 +2,84 @@ from __future__ import annotations
 
 import pytest
 
-from midflight.tasks.log import InMemoryTaskLog, UnknownTaskError
+from midflight.tasks.log import InMemoryTaskLog, TaskLog, UnknownTaskError
 
 
-async def test_records_are_ordered_and_resumable() -> None:
-    log = InMemoryTaskLog()
+async def test_records_are_ordered_and_resumable(log: TaskLog) -> None:
     await log.open("t1", "alice", "Job")
-    for i in range(5):
+    for i in range(3):
         await log.append("t1", "step", f"step {i}")
-    first = await log.read("t1", "alice", after_seq=0, limit=3)
-    assert [r.seq for r in first.records] == [1, 2, 3]
+    first = await log.read("t1", "alice", after_seq=0, limit=2)
+    assert [r.seq for r in first.records] == [1, 2]
     rest = await log.read("t1", "alice", after_seq=first.next_seq)
-    assert [r.seq for r in rest.records] == [4, 5]
+    assert [r.seq for r in rest.records] == [3]
     empty = await log.read("t1", "alice", after_seq=rest.next_seq)
     assert empty.records == []
-    assert empty.next_seq == 5
+    assert empty.next_seq == 3
 
 
-async def test_other_owner_cannot_read() -> None:
-    log = InMemoryTaskLog()
+async def test_other_owner_cannot_read_cancel_or_answer(log: TaskLog) -> None:
     await log.open("t1", "alice", "Job")
     with pytest.raises(UnknownTaskError):
         await log.read("t1", "mallory")
     with pytest.raises(UnknownTaskError):
         await log.request_cancel("t1", "mallory")
+    with pytest.raises(UnknownTaskError):
+        await log.answer("t1", "mallory", "a1", "yes")
 
 
-async def test_oversized_record_is_left_out_not_cut() -> None:
-    log = InMemoryTaskLog(max_record_bytes=100)
+async def test_unknown_task_reads_like_someone_elses(log: TaskLog) -> None:
+    with pytest.raises(UnknownTaskError):
+        await log.read("nope", "alice")
+
+
+async def test_oversized_record_is_left_out_not_cut(log: TaskLog) -> None:
     await log.open("t1", "alice", "Job")
     record = await log.append("t1", "log", "x" * 500)
     assert record.text.startswith("[record left out")
     assert record.data == {"omitted_bytes": 502}
 
 
-async def test_old_records_drop_past_the_cap() -> None:
-    log = InMemoryTaskLog(max_records=3)
+async def test_old_records_drop_past_the_cap(log: TaskLog) -> None:
     await log.open("t1", "alice", "Job")
     for i in range(5):
         await log.append("t1", "log", str(i))
     page = await log.read("t1", "alice")
     assert [r.text for r in page.records] == ["2", "3", "4"]
     assert page.dropped == 2
+    resumed = await log.read("t1", "alice", after_seq=3)
+    assert [r.seq for r in resumed.records] == [4, 5]
 
 
-async def test_latest_returns_newest_task_for_owner() -> None:
-    log = InMemoryTaskLog()
+async def test_latest_returns_newest_task_for_owner(log: TaskLog) -> None:
     await log.open("a", "alice", "First")
     await log.open("b", "alice", "Second")
     await log.open("c", "bob", "Bob's")
     assert await log.latest("alice") == "b"
     assert await log.latest("nobody") is None
+
+
+async def test_cancel_only_before_the_task_ends(log: TaskLog) -> None:
+    await log.open("t1", "alice", "Job")
+    await log.request_cancel("t1", "alice")
+    assert await log.cancel_requested("t1")
+    await log.open("t2", "alice", "Done job")
+    await log.set_state("t2", "completed")
+    await log.request_cancel("t2", "alice")
+    assert not await log.cancel_requested("t2")
+
+
+async def test_first_answer_wins(log: TaskLog) -> None:
+    await log.open("t1", "alice", "Job")
+    await log.answer("t1", "alice", "a1", "yes")
+    await log.answer("t1", "alice", "a1", "no")
+    assert await log.get_answer("t1", "a1") == "yes"
+    assert await log.get_answer("t1", "other") is None
+
+
+async def test_memory_log_expires_old_tasks() -> None:
+    log = InMemoryTaskLog(ttl_seconds=0)
+    await log.open("old", "alice", "Old")
+    await log.open("new", "alice", "New")
+    with pytest.raises(UnknownTaskError):
+        await log.read("old", "alice")

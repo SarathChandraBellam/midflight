@@ -28,6 +28,10 @@ class TaskCancelledByUser(Exception):
     """Raised by `TaskReporter.checkpoint` when someone pressed Cancel in the view."""
 
 
+class NoAnswerError(TimeoutError):
+    """Raised by `TaskReporter.ask` when nobody answered in time."""
+
+
 def current_task_id() -> str:
     """The MCP task ID of the running call, or a local ID when the call isn't a task."""
     info = get_task_context()
@@ -60,6 +64,40 @@ class TaskReporter:
         """Stop here if someone asked to cancel from the view."""
         if await self._log.cancel_requested(self.task_id):
             raise TaskCancelledByUser(self.task_id)
+
+    async def ask(
+        self,
+        question: str,
+        options: list[str] | None = None,
+        *,
+        wait_seconds: float = 600.0,
+        poll_every: float = 0.5,
+    ) -> str:
+        """Pause and wait for an answer given in the live view.
+
+        The task shows as waiting for input until someone answers. With
+        `options`, the answer is one of them. Raises `NoAnswerError` after
+        `wait_seconds`, and stops early if someone presses Cancel.
+        """
+        ask_id = secrets.token_urlsafe(8)
+        await self._log.append(
+            self.task_id, "ask", question, {"ask_id": ask_id, "options": options or []}
+        )
+        await self._log.set_state(self.task_id, "input_required")
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + wait_seconds
+        try:
+            while True:
+                answer = await self._log.get_answer(self.task_id, ask_id)
+                if answer is not None:
+                    await self._log.append(self.task_id, "status", f"Answered: {answer}")
+                    return answer
+                await self.checkpoint()
+                if loop.time() >= deadline:
+                    raise NoAnswerError(question)
+                await asyncio.sleep(poll_every)
+        finally:
+            await self._log.set_state(self.task_id, "working")
 
 
 @asynccontextmanager

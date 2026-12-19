@@ -47,6 +47,19 @@ class UnknownTaskError(KeyError):
     """Raised when a task ID is unknown or belongs to another owner."""
 
 
+def bound_record(
+    text: str, data: dict[str, Any] | None, max_bytes: int
+) -> tuple[str, dict[str, Any]]:
+    """Leave a record out if it's over the size limit. Never cut it, as in ext-tasks PR #38."""
+    payload = data or {}
+    size = len(text.encode()) + len(json.dumps(payload, default=str).encode())
+    if size > max_bytes:
+        return f"[record left out: {size} bytes is over the {max_bytes} limit]", {
+            "omitted_bytes": size
+        }
+    return text, payload
+
+
 class TaskLog(Protocol):
     """Storage for task logs. The in-memory store suits one process."""
 
@@ -68,6 +81,10 @@ class TaskLog(Protocol):
 
     async def cancel_requested(self, task_id: str) -> bool: ...
 
+    async def answer(self, task_id: str, owner: str, ask_id: str, answer: str) -> None: ...
+
+    async def get_answer(self, task_id: str, ask_id: str) -> str | None: ...
+
 
 @dataclass
 class _TaskEntry:
@@ -79,6 +96,7 @@ class _TaskEntry:
     dropped: int = 0
     cancel_requested: bool = False
     opened_at: float = field(default_factory=time.time)
+    answers: dict[str, str] = field(default_factory=dict)
 
 
 class InMemoryTaskLog:
@@ -88,26 +106,28 @@ class InMemoryTaskLog:
     the same process. Use a shared store such as Redis once workers run apart.
     """
 
-    def __init__(self, max_records: int = 2000, max_record_bytes: int = 64_000) -> None:
+    def __init__(
+        self,
+        max_records: int = 2000,
+        max_record_bytes: int = 256_000,
+        ttl_seconds: int = 86_400,
+    ) -> None:
         self._max_records = max_records
         self._max_record_bytes = max_record_bytes
+        self._ttl = ttl_seconds
         self._tasks: dict[str, _TaskEntry] = {}
         self._lock = asyncio.Lock()
 
     async def open(self, task_id: str, owner: str, title: str) -> None:
         async with self._lock:
+            self._expire()
             if task_id not in self._tasks:
                 self._tasks[task_id] = _TaskEntry(owner=owner, title=title)
 
     async def append(
         self, task_id: str, kind: RecordKind, text: str = "", data: dict[str, Any] | None = None
     ) -> Record:
-        payload = data or {}
-        size = len(text.encode()) + len(json.dumps(payload, default=str).encode())
-        if size > self._max_record_bytes:
-            # Over the limit means left out, never cut, as in ext-tasks PR #38.
-            text = f"[record left out: {size} bytes is over the {self._max_record_bytes} limit]"
-            payload = {"omitted_bytes": size}
+        text, payload = bound_record(text, data, self._max_record_bytes)
         async with self._lock:
             entry = self._entry(task_id)
             record = Record(seq=entry.next_seq, ts=time.time(), kind=kind, text=text, data=payload)
@@ -153,6 +173,21 @@ class InMemoryTaskLog:
         async with self._lock:
             entry = self._tasks.get(task_id)
             return bool(entry and entry.cancel_requested)
+
+    async def answer(self, task_id: str, owner: str, ask_id: str, answer: str) -> None:
+        async with self._lock:
+            entry = self._owned(task_id, owner)
+            entry.answers.setdefault(ask_id, answer)
+
+    async def get_answer(self, task_id: str, ask_id: str) -> str | None:
+        async with self._lock:
+            entry = self._tasks.get(task_id)
+            return entry.answers.get(ask_id) if entry else None
+
+    def _expire(self) -> None:
+        cutoff = time.time() - self._ttl
+        for tid in [t for t, e in self._tasks.items() if e.opened_at < cutoff]:
+            del self._tasks[tid]
 
     def _entry(self, task_id: str) -> _TaskEntry:
         entry = self._tasks.get(task_id)

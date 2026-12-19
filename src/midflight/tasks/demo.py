@@ -31,10 +31,11 @@ def register_demo(mcp: FastMCP, log: TaskLog) -> None:
     """Add the demo task to a server."""
 
     @mcp.tool(task=True)
-    async def demo_run(steps: int = 8, seconds_per_step: float = 1.5) -> str:
+    async def demo_run(steps: int = 8, seconds_per_step: float = 1.5, ask: bool = False) -> str:
         """Run a demo job that takes a while, reporting each step to the live view.
 
         Starts as a background task. Call watch_task afterwards to watch it.
+        With ask=True it stops halfway and asks a question in the view.
         """
         steps = max(1, min(steps, 50))
         seconds_per_step = max(0.0, min(seconds_per_step, 30.0))
@@ -46,4 +47,8 @@ def register_demo(mcp: FastMCP, log: TaskLog) -> None:
                 await asyncio.sleep(seconds_per_step)
                 await r.image(_frame(i, steps), caption=f"After step {i}")
                 await r.metric("progress", i, total=steps)
+                if ask and i == (steps + 1) // 2:
+                    choice = await r.ask("Halfway there. Keep going?", ["Keep going", "Stop here"])
+                    if choice == "Stop here":
+                        return f"Demo job stopped after {i} of {steps} steps, as asked."
         return f"Demo job finished {steps} steps."
