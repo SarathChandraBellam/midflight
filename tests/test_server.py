@@ -96,3 +96,14 @@ async def test_task_asks_and_view_answers() -> None:
         final = await log.read(task.task_id, "anonymous")
         assert final.state == "completed"
         assert any(r.text == "Answered: Stop here" for r in final.records)
+
+
+async def test_health_check_answers_ok() -> None:
+    import httpx
+
+    app = _server(InMemoryTaskLog()).http_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        response = await http.get("/healthz")
+    assert response.status_code == 200
+    assert response.text == "ok"

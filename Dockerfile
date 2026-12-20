@@ -13,9 +13,14 @@ COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 COPY server.py ./
 
-# The browser extra adds the browse task; drop it and the next line for a smaller image.
-RUN uv sync --locked --no-dev --extra browser \
- && uv run --no-sync playwright install --with-deps chromium
+# WITH_BROWSER=1 adds the browse task and Chromium; it needs about 1 GB of memory.
+ARG WITH_BROWSER=1
+RUN if [ "$WITH_BROWSER" = "1" ]; then \
+      uv sync --locked --no-dev --extra browser \
+      && uv run --no-sync playwright install --with-deps chromium; \
+    else \
+      uv sync --locked --no-dev; \
+    fi
 
 RUN useradd --create-home --uid 10001 midflight && chown -R midflight /app
 USER midflight

@@ -1,0 +1,15 @@
+# Redis for midflight's tasks and logs. No public address: the server reaches
+# it at <app>.internal over Fly's private network.
+app = "midflight-redis"
+primary_region = "bom"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[mounts]
+  source = "redis_data"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

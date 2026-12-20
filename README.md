@@ -81,6 +81,8 @@ docker compose up -d --build
 
 Put it behind HTTPS before connecting it to Claude on the web.
 
+On Fly.io, the **Deploy to Fly.io** workflow runs the server and a private Redis for about $4 a month: see [deploy/fly/README.md](deploy/fly/README.md). The server answers `GET /healthz` for health checks.
+
 ### Settings
 
 | Variable | Default | What it sets |

@@ -7,6 +7,8 @@ from pathlib import Path
 from fastmcp import FastMCP
 from fastmcp.skills.provider import SkillsDirectoryProvider
 from fastmcp_tasks import TasksExtension
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse, Response
 
 from midflight.apps import register_views
 from midflight.config import Settings
@@ -52,6 +54,11 @@ def build_server(settings: Settings | None = None, log: TaskLog | None = None) -
     register_demo(mcp, log)
     register_browse(mcp, log)
     mcp.add_provider(SkillsDirectoryProvider(SKILLS_DIR))
+
+    @mcp.custom_route("/healthz", methods=["GET"])
+    async def healthz(request: Request) -> Response:
+        return PlainTextResponse("ok")
+
     return mcp
 
 

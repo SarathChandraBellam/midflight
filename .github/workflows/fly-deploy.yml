@@ -1,0 +1,37 @@
+name: Deploy to Fly.io
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "Fly app name (must be unique on Fly)"
+        required: false
+      region:
+        description: "Fly region"
+        required: false
+        default: "bom"
+
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      FLY_APP: ${{ inputs.app || vars.FLY_APP || format('midflight-{0}', github.repository_owner) }}
+      FLY_REGION: ${{ inputs.region || 'bom' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the Fly token
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "Add a FLY_API_TOKEN secret in the repo's Settings > Secrets and variables > Actions." >&2
+            exit 1
+          fi
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Deploy
+        run: |
+          export FLY_APP="$(echo "$FLY_APP" | tr '[:upper:]' '[:lower:]')"
+          ./deploy/fly/deploy.sh

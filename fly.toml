@@ -1,0 +1,34 @@
+# midflight on Fly.io. The deploy workflow sets the app name with -a, so the
+# name here is only a default. See deploy/fly/README.md.
+app = "midflight"
+primary_region = "bom"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[build.args]
+  # No Chromium on the free plan: it needs about 1 GB of memory.
+  WITH_BROWSER = "0"
+
+[env]
+  MIDFLIGHT_HOST = "0.0.0.0"
+  MIDFLIGHT_PORT = "8000"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  # Stay up, so background tasks keep running between requests.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[http_service.checks]]
+  grace_period = "15s"
+  interval = "30s"
+  method = "GET"
+  timeout = "5s"
+  path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
