@@ -11,7 +11,7 @@ That's about $4 a month, inside the free plan's $5 of monthly usage. Anything pa
 
 ## One-time setup
 
-1. Sign up at fly.io and add a card.
+1. Sign up at fly.io and add a card. Without a card, Fly stops a trial machine after 5 minutes.
 2. Make a deploy token for your organization: `fly tokens create org` (or in the dashboard under Tokens).
 3. In this repo on GitHub, open Settings > Secrets and variables > Actions, and add a secret named `FLY_API_TOKEN` with that token.
 
@@ -31,6 +31,8 @@ To deploy only the server, with no Redis (tasks kept in memory):
 ```bash
 fly deploy --ha=false
 ```
+
+The server listens on port 8080 on Fly, matching `internal_port`, which Fly's dashboard launch also uses.
 
 ## Connect it
 

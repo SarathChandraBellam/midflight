@@ -11,10 +11,10 @@ primary_region = "iad"
 
 [env]
   MIDFLIGHT_HOST = "0.0.0.0"
-  MIDFLIGHT_PORT = "8000"
+  MIDFLIGHT_PORT = "8080"
 
 [http_service]
-  internal_port = 8000
+  internal_port = 8080
   force_https = true
   # Stay up, so background tasks keep running between requests.
   auto_stop_machines = "off"
