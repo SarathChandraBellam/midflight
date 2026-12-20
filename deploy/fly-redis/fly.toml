@@ -1,7 +1,7 @@
 # Redis for midflight's tasks and logs. No public address: the server reaches
 # it at <app>.internal over Fly's private network.
-app = "midflight-redis"
-primary_region = "bom"
+app = "midflight-g-ieha-redis"
+primary_region = "iad"
 
 [build]
   dockerfile = "Dockerfile"

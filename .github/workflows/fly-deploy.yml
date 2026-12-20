@@ -7,9 +7,8 @@ on:
         description: "Fly app name (must be unique on Fly)"
         required: false
       region:
-        description: "Fly region"
+        description: "Fly region (empty uses fly.toml)"
         required: false
-        default: "bom"
 
 concurrency:
   group: fly-deploy
@@ -20,8 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-      FLY_APP: ${{ inputs.app || vars.FLY_APP || format('midflight-{0}', github.repository_owner) }}
-      FLY_REGION: ${{ inputs.region || 'bom' }}
+      FLY_APP: ${{ inputs.app || vars.FLY_APP }}
+      FLY_REGION: ${{ inputs.region }}
     steps:
       - uses: actions/checkout@v4
       - name: Check the Fly token
@@ -33,5 +32,4 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@master
       - name: Deploy
         run: |
-          export FLY_APP="$(echo "$FLY_APP" | tr '[:upper:]' '[:lower:]')"
           ./deploy/fly/deploy.sh

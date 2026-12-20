@@ -1,7 +1,6 @@
-# midflight on Fly.io. The deploy workflow sets the app name with -a, so the
-# name here is only a default. See deploy/fly/README.md.
-app = "midflight"
-primary_region = "bom"
+# midflight on Fly.io. See deploy/fly/README.md.
+app = "midflight-g-ieha"
+primary_region = "iad"
 
 [build]
   dockerfile = "Dockerfile"

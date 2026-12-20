@@ -3,9 +3,12 @@
 # Needs FLY_API_TOKEN and flyctl. Safe to run again.
 set -euo pipefail
 
-APP="${FLY_APP:?set FLY_APP to the app name}"
+# Defaults come from fly.toml, so this deploys the app named there.
+toml_value() { sed -nE "s/^$1 = \"([^\"]+)\"/\1/p" fly.toml | head -n1; }
+APP="${FLY_APP:-$(toml_value app)}"
 REDIS_APP="${APP}-redis"
-REGION="${FLY_REGION:-bom}"
+REGION="${FLY_REGION:-$(toml_value primary_region)}"
+: "${APP:?set FLY_APP or app in fly.toml}"
 ORG="${FLY_ORG:-personal}"
 
 app_exists() {

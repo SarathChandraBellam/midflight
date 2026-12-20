@@ -29,7 +29,8 @@ class Settings:
     def from_env(cls) -> Settings:
         return cls(
             host=os.environ.get("MIDFLIGHT_HOST", cls.host),
-            port=int(os.environ.get("MIDFLIGHT_PORT", str(cls.port))),
+            # PORT is what many hosts set; MIDFLIGHT_PORT wins when both are set.
+            port=int(os.environ.get("MIDFLIGHT_PORT") or os.environ.get("PORT") or cls.port),
             tasks_url=os.environ.get("MIDFLIGHT_TASKS_URL", cls.tasks_url),
             log_url=os.environ.get("MIDFLIGHT_LOG_URL", cls.log_url),
             log_ttl_seconds=int(os.environ.get("MIDFLIGHT_LOG_TTL", str(cls.log_ttl_seconds))),
