@@ -1,33 +1,35 @@
-# midflight on Fly.io. See deploy/fly/README.md.
-app = "midflight-g-ieha"
-primary_region = "iad"
+# fly.toml app configuration file generated for midflight-g-ieha on 2026-12-20T07:37:48Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'midflight-g-ieha'
+primary_region = 'iad'
 
 [build]
-  dockerfile = "Dockerfile"
+  dockerfile = 'Dockerfile'
 
-[build.args]
-  # No Chromium on the free plan: it needs about 1 GB of memory.
-  WITH_BROWSER = "0"
+  [build.args]
+    WITH_BROWSER = '0'
 
 [env]
-  MIDFLIGHT_HOST = "0.0.0.0"
-  MIDFLIGHT_PORT = "8080"
+  MIDFLIGHT_HOST = '0.0.0.0'
+  MIDFLIGHT_PORT = '8080'
 
 [http_service]
   internal_port = 8080
   force_https = true
-  # Stay up, so background tasks keep running between requests.
-  auto_stop_machines = "off"
+  auto_stop_machines = 'off'
   auto_start_machines = true
   min_machines_running = 1
 
-[[http_service.checks]]
-  grace_period = "15s"
-  interval = "30s"
-  method = "GET"
-  timeout = "5s"
-  path = "/healthz"
+  [[http_service.checks]]
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '15s'
+    method = 'GET'
+    path = '/healthz'
 
 [[vm]]
-  size = "shared-cpu-1x"
-  memory = "256mb"
+  size = 'shared-cpu-1x'
+  memory = '256mb'
