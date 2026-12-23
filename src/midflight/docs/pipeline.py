@@ -170,7 +170,7 @@ class Run:
         rows: list[list[Any]] = []
         for v in page.values:
             key = value_key(v)
-            if key in self.cells:
+            if key in self.cells and any(x is not None for x in self.cells[key].values):
                 continue
             cell = Cell(v.section, v.field, v.label, index + 1, v.values, v.words, v.low_confidence)
             for i, w in enumerate(v.words):
@@ -187,6 +187,21 @@ class Run:
                     "review" if "review" in cell.status else "ok",
                 ]
             )
+        # A line the template expects but didn't find still gets a cell, so a missing
+        # total can be worked out from its parts and asked about.
+        for section in page.types:
+            for fld, keys in ex.TEMPLATES.get(section, []):
+                if fld not in self.cells:
+                    self.cells[fld] = Cell(
+                        section,
+                        fld,
+                        keys[0],
+                        index + 1,
+                        [None, None],
+                        [None, None],
+                        True,
+                        ["review", "review"],
+                    )
         if page.values:
             self.scans[index + 1] = scan
         await r.image(await asyncio.to_thread(overlay, scan, marks), caption=f"{name}: what I read")

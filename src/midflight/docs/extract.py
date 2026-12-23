@@ -81,6 +81,12 @@ TEMPLATES: dict[str, list[tuple[str, list[str]]]] = {
         ("total_liabilities_and_equity", ["total liabilities and shareholders"]),
     ],
 }
+# A row whose label has one of these words isn't the field, even if the key matches.
+EXCLUDE: dict[str, list[str]] = {
+    "total_liabilities": ["equity", "shareholders"],
+    "total_assets": ["current"],
+    "net_income": ["per share"],
+}
 NCOLS = {"income_statement": 3, "balance_sheet": 2, "segments": 3, "products": 3}
 
 # (name, parts, total). A part starting with "-" is subtracted.
@@ -237,6 +243,12 @@ def label_of(row: list[Word]) -> str:
     return norm(" ".join(w.text for w in row)).lower()
 
 
+def clean_label(row: list[Word]) -> str:
+    """The words of a row's label, without numbers, currency signs or OCR noise."""
+    words = [w.text for w in row if re.fullmatch(r"[A-Za-z][A-Za-z'\u2019,\-&().:]*", w.text)]
+    return norm(" ".join(words)).rstrip(":,").lower()
+
+
 def classify(text: str) -> list[str]:
     t = text.lower().replace(" ", "")
     return [k for k, keys in PAGE_TYPES.items() if any(x.replace(" ", "") in t for x in keys)]
@@ -280,6 +292,8 @@ def extract_template(section: str, rows: list[list[Word]]) -> list[Value]:
     for fld, keys in TEMPLATES[section]:
         for j in range(ptr, len(rows)):
             lab = label_of(rows[j]).replace(" ", "")
+            if any(x.replace(" ", "") in lab for x in EXCLUDE.get(fld, [])):
+                continue
             if any(k.replace(" ", "") in lab for k in keys):
                 nums = row_numbers(rows[j], values_only=True)
                 if (
@@ -292,7 +306,7 @@ def extract_template(section: str, rows: list[list[Word]]) -> list[Value]:
                     continue
                 vals, words = pick_two(nums, ncols, centres)
                 low = any(w is not None and w.conf < 0.6 for w in words)
-                found.append(Value(section, fld, vals, words, label_of(rows[j]), low))
+                found.append(Value(section, fld, vals, words, clean_label(rows[j]), low))
                 ptr = j + 1
                 break
     return found
@@ -326,7 +340,7 @@ def extract_list_table(section: str, rows: list[list[Word]]) -> list[Value]:
         is_total = name.startswith("total")
         key = "total" if is_total else re.sub(r"\s+", "_", name)[:40]
         low = any(w is not None and w.conf < 0.6 for w in words)
-        out.append(Value(section, key, vals, words, lab, low))
+        out.append(Value(section, key, vals, words, clean_label(r) or lab, low))
         if is_total:
             break
     return out

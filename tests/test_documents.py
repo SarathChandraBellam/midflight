@@ -78,19 +78,67 @@ async def test_smudged_total_asks_and_uses_the_answer(tmp_path: Path) -> None:
         ask = await _wait_for_ask(log, task.task_id)
         assert "147,957" in ask["text"]
         assert "image_id" in ask["data"]
-        await client.call_tool(
-            "answer_task",
-            {"task_id": task.task_id, "ask_id": ask["ask_id"], "answer": "Use the computed total"},
-        )
-        result = str((await task.result()).data)
-        assert "1 total set by you" in result
-        passed, total = re.search(r"(\d+) of (\d+) checks pass", result).groups()  # type: ignore[union-attr]
-        if passed != total or total != "30":
+        answered: set[str] = set()
+        result_task = asyncio.create_task(task.result())
+        while not result_task.done():
+            # Answer this question and any later ones (OCR on other machines may miss more).
+            page = await log.read(task.task_id, "anonymous", limit=500)
+            for r in page.records:
+                if r.kind == "ask" and r.data["ask_id"] not in answered:
+                    answered.add(r.data["ask_id"])
+                    await client.call_tool(
+                        "answer_task",
+                        {
+                            "task_id": task.task_id,
+                            "ask_id": r.data["ask_id"],
+                            "answer": "Use the computed total",
+                        },
+                    )
+            await asyncio.sleep(0.2)
+        result = str((await result_task).data)
+        assert "set by you" in result
+        found = re.search(r"(\d+) of (\d+) checks pass", result)
+        assert found is not None
+        if found.group(1) != found.group(2) or found.group(2) != "30":
             page = await log.read(task.task_id, "anonymous", limit=500)
             lines = [
                 f"{r.kind}: {r.text}" for r in page.records if r.kind not in ("image", "table")
             ]
             raise AssertionError(result + "\n" + "\n".join(lines))
+
+
+def test_a_missing_total_is_worked_out_from_its_parts() -> None:
+    from midflight.docs.extract import run_checks
+    from midflight.docs.pipeline import find_fix
+
+    values: dict[str, list[float | None]] = {
+        "total_current_liabilities": [10.0, 9.0],
+        "total_non_current_liabilities": [5.0, 4.0],
+        "total_liabilities": [None, 13.0],
+        "total_shareholders_equity": [3.0, 2.0],
+        "total_liabilities_and_equity": [18.0, 15.0],
+    }
+    failed = [c for c in run_checks(values, 0) if not c.ok]
+    fix = find_fix(values, failed, 0)
+    assert fix is not None
+    assert fix.total_field == "total_liabilities"
+    assert fix.computed == 15.0
+
+
+def test_total_liabilities_skips_the_liabilities_and_equity_line() -> None:
+    from midflight.docs.extract import extract_template
+    from midflight.docs.ocr import Word
+
+    def row(y: float, *texts: str) -> list[Word]:
+        return [Word(t, 100.0 * i, y, 100.0 * i + 80, y + 20, 0.9) for i, t in enumerate(texts)]
+
+    rows = [
+        row(0, "Total", "non-current", "liabilities", "119,877", "131,638"),
+        row(40, "Total", "liabilities", "and", "shareholders'", "equity", "359,241", "364,980"),
+    ]
+    got = {v.field: v.values for v in extract_template("balance_sheet", rows)}
+    assert "total_liabilities" not in got
+    assert got["total_liabilities_and_equity"] == [359241.0, 364980.0]
 
 
 async def test_unknown_sample_and_private_url_are_refused(tmp_path: Path) -> None:
