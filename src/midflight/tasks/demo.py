@@ -35,20 +35,27 @@ def register_demo(mcp: FastMCP, log: TaskLog) -> None:
         """Run a demo job that takes a while, reporting each step to the live view.
 
         Starts as a background task. Call watch_task afterwards to watch it.
-        With ask=True it stops halfway and asks a question in the view.
+        With ask=True it stops halfway and asks a question in the view (or, in a
+        plain call, through the host's own question prompt).
         """
         steps = max(1, min(steps, 50))
         seconds_per_step = max(0.0, min(seconds_per_step, 30.0))
         async with report(log, title=f"Demo job, {steps} steps") as r:
             for i in range(1, steps + 1):
                 await r.checkpoint()
-                await r.step(f"Step {i}: working")
+                await r.step(f"Step {i} of {steps}: working")
                 await r.log(f"step {i} started")
                 await asyncio.sleep(seconds_per_step)
                 await r.image(_frame(i, steps), caption=f"After step {i}")
                 await r.metric("progress", i, total=steps)
                 if ask and i == (steps + 1) // 2:
-                    choice = await r.ask("Halfway there. Keep going?", ["Keep going", "Stop here"])
+                    choice = await r.ask(
+                        "Halfway there. Keep going?",
+                        ["Keep going", "Stop here"],
+                        default="Keep going",
+                    )
                     if choice == "Stop here":
                         return f"Demo job stopped after {i} of {steps} steps, as asked."
+        if r.cancelled:
+            return f"Demo job: {r.stopped_summary}"
         return f"Demo job finished {steps} steps."

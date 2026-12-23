@@ -14,13 +14,18 @@ COPY src ./src
 COPY server.py ./
 
 # WITH_BROWSER=1 adds the browse task and Chromium; it needs about 1 GB of memory.
+# WITH_DOCUMENTS=1 adds extract_financials and the Tesseract OCR engine.
 ARG WITH_BROWSER=1
-RUN if [ "$WITH_BROWSER" = "1" ]; then \
-      uv sync --locked --no-dev --extra browser \
-      && uv run --no-sync playwright install --with-deps chromium; \
-    else \
-      uv sync --locked --no-dev; \
+ARG WITH_DOCUMENTS=1
+RUN if [ "$WITH_DOCUMENTS" = "1" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends tesseract-ocr \
+      && rm -rf /var/lib/apt/lists/*; \
     fi
+RUN extras=""; \
+    if [ "$WITH_BROWSER" = "1" ]; then extras="$extras --extra browser"; fi; \
+    if [ "$WITH_DOCUMENTS" = "1" ]; then extras="$extras --extra documents"; fi; \
+    uv sync --locked --no-dev $extras \
+    && if [ "$WITH_BROWSER" = "1" ]; then uv run --no-sync playwright install --with-deps chromium; fi
 
 RUN useradd --create-home --uid 10001 midflight && chown -R midflight /app
 USER midflight

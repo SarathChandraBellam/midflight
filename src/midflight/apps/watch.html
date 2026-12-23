@@ -5,48 +5,76 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>midflight</title>
 <style>
-  :root { color-scheme: light dark; }
-  body { margin: 0; font: 14px/1.45 var(--font-sans, system-ui, sans-serif);
-         color: var(--color-text-primary, CanvasText); background: transparent; }
+  :root { color-scheme: light dark;
+    --fg: var(--color-text-primary, CanvasText); --muted: var(--color-text-secondary, #8889);
+    --line: var(--color-border-primary, #8884); --soft: #8881; --accent: #4f7cff;
+    --ok: #16a34a; --bad: #dc2626; --warn: #b45309; }
+  body { margin: 0; font: 14px/1.45 var(--font-sans, system-ui, sans-serif); color: var(--fg); background: transparent; }
   .wrap { padding: 12px 14px; display: grid; gap: 10px; }
-  header { display: flex; align-items: center; gap: 8px; }
-  h1 { font-size: 15px; margin: 0; flex: 1; }
-  .state { font-size: 12px; padding: 2px 8px; border-radius: 999px;
-           border: 1px solid var(--color-border-primary, #8884); }
-  .state.working { color: #2563eb; } .state.completed { color: #16a34a; }
-  .state.failed, .state.cancelled { color: #dc2626; }
-  .bar { height: 6px; border-radius: 3px; background: #8883; overflow: hidden; }
-  .bar > div { height: 100%; width: 0; background: #4f7cff; transition: width .3s; }
-  ol { margin: 0; padding-left: 20px; max-height: 140px; overflow: auto; }
-  pre { margin: 0; max-height: 120px; overflow: auto; font-size: 12px; padding: 8px;
-        border-radius: 6px; background: #8881; white-space: pre-wrap; }
-  .shots { display: flex; gap: 8px; overflow-x: auto; }
-  figure { margin: 0; flex: 0 0 auto; } figure img { height: 90px; border-radius: 6px; display: block; }
-  figcaption { font-size: 11px; opacity: .7; }
-  button { font: inherit; padding: 4px 10px; border-radius: 6px; cursor: pointer;
-           border: 1px solid var(--color-border-primary, #8886); background: transparent; color: inherit; }
-  .muted { opacity: .7; font-size: 12px; }
-  .ask { border: 1px solid #e2a03f; border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 15px; margin: 0; flex: 1; min-width: 10em; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+  .working { color: var(--accent); } .completed { color: var(--ok); } .failed, .cancelled { color: var(--bad); }
+  .input_required { color: var(--warn); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .metrics { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; }
+  .metrics b { font-weight: 600; }
+  .now { font-weight: 600; }
+  ol { margin: 0; padding-left: 20px; max-height: 150px; overflow: auto; }
+  ol li span { color: var(--muted); font-size: 11px; margin-left: 6px; }
+  .shots { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+  figure { margin: 0; flex: 0 0 auto; cursor: zoom-in; }
+  figure img { height: 96px; border-radius: 6px; display: block; background: var(--soft); min-width: 60px; }
+  figcaption { font-size: 11px; color: var(--muted); max-width: 180px; }
+  .big img { width: 100%; border-radius: 8px; cursor: zoom-out; }
+  button, select { font: inherit; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--line); background: transparent; color: inherit; }
+  button.primary { border-color: var(--accent); color: var(--accent); }
+  .ask { border: 1px solid var(--warn); border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
   .ask .q { font-weight: 600; } .ask .opts { display: flex; gap: 6px; flex-wrap: wrap; }
-  .ask input { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid #8886;
-               background: transparent; color: inherit; flex: 1; }
-  .state.input_required { color: #b45309; }
+  .ask img { max-width: 100%; border-radius: 6px; }
+  .ask input { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line);
+    background: transparent; color: inherit; flex: 1; }
+  .err { border: 1px solid var(--bad); color: var(--bad); border-radius: 8px; padding: 8px 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tables { display: grid; gap: 10px; max-height: 260px; overflow: auto; }
+  .tables h3 { font-size: 13px; margin: 0 0 4px; }
+  .checks { margin: 0; padding: 0; list-style: none; font-size: 12px; display: grid; gap: 2px; }
+  .ok::before { content: "\2713  "; color: var(--ok); } .no::before { content: "\2715  "; color: var(--bad); }
+  details pre { margin: 6px 0 0; max-height: 120px; overflow: auto; font-size: 12px; padding: 8px;
+    border-radius: 6px; background: var(--soft); white-space: pre-wrap; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header><h1 id="title">Waiting for a task</h1><span id="state" class="state">connecting</span>
-    <button id="cancel" hidden>Cancel</button></header>
+  <header>
+    <h1 id="title">Waiting for a task</h1>
+    <span id="state" class="pill">connecting</span>
+    <span id="elapsed" class="muted"></span>
+    <select id="tasks" hidden title="Your tasks"></select>
+    <button id="cancel" hidden>Cancel</button>
+  </header>
+  <div id="error" class="err" hidden></div>
   <div class="bar"><div id="progress"></div></div>
-  <div class="ask" id="ask" hidden><div class="q" id="askq"></div><div class="opts" id="askopts"></div></div>
+  <div class="metrics" id="metrics"></div>
+  <div class="ask" id="ask" hidden><div class="q" id="askq"></div><div id="askimg"></div><div class="opts" id="askopts"></div></div>
+  <div class="now" id="now"></div>
   <ol id="steps"></ol>
+  <div class="big" id="big" hidden></div>
   <div class="shots" id="shots"></div>
-  <pre id="log"></pre>
+  <div class="tables" id="tables"></div>
+  <ul class="checks" id="checks"></ul>
+  <details><summary class="muted">Log</summary><pre id="log"></pre></details>
   <div class="muted" id="note"></div>
+  <button id="reconnect" hidden>Reconnect</button>
 </div>
 <script>
 (() => {
-  // Minimal MCP Apps bridge (View <-> Host JSON-RPC over postMessage, spec 2026-01-26).
+  // MCP Apps bridge: View <-> Host JSON-RPC over postMessage (spec 2026-01-26).
   let nextId = 1;
   const pending = new Map();
   const send = (msg) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
@@ -56,30 +84,61 @@
     send({ id, method, params });
   });
   const notify = (method, params) => send({ method, params });
+  const call = async (name, args) => {
+    const res = await request("tools/call", { name, arguments: args });
+    if (res && res.isError) throw new Error(((res.content || [])[0] || {}).text || "tool error");
+    return res.structuredContent || JSON.parse(((res.content || [])[0] || {}).text || "{}");
+  };
 
   const $ = (id) => document.getElementById(id);
   const TERMINAL = new Set(["completed", "failed", "cancelled"]);
-  let taskId = null, afterSeq = 0, polling = false, timer = null, openAsk = null;
+  const LABELS = { working: "working", input_required: "needs your answer", completed: "done",
+                   failed: "failed", cancelled: "cancelled" };
+  let taskId = null, afterSeq = 0, openedAt = 0, state = "", gen = 0, failures = 0, torn = false;
+  let openAsk = null, summarySent = false;
+  const metrics = new Map(), images = new Map();
+
+  const ago = (t) => { const s = Math.max(0, Math.round(Date.now() / 1000 - t));
+    return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`; };
+  setInterval(() => { if (openedAt && !TERMINAL.has(state)) $("elapsed").textContent = ago(openedAt); }, 1000);
+
+  function reset(id, title) {
+    taskId = id; afterSeq = 0; openedAt = 0; state = ""; openAsk = null; summarySent = false; gen++;
+    metrics.clear(); images.clear();
+    for (const k of ["steps", "shots", "tables", "checks", "log", "metrics", "now", "note"]) $(k).textContent = "";
+    $("ask").hidden = true; $("error").hidden = true; $("big").hidden = true;
+    $("progress").style.width = "0"; $("title").textContent = title || "Task";
+  }
+
+  async function loadImage(img, imageId) {
+    if (images.has(imageId)) { img.src = images.get(imageId); return; }
+    try {
+      const r = await call("read_task_image", { task_id: taskId, image_id: imageId });
+      const src = String(r.src || "");
+      if (!/^(data:image\/|https:\/\/)/.test(src)) return;  // only pictures, never scripts
+      images.set(imageId, src); img.src = src;
+    } catch (e) { img.alt = "picture unavailable"; }
+  }
 
   function showAsk(r) {
-    openAsk = (r.data || {}).ask_id || null;
-    $("askq").textContent = r.text;
+    const d = r.data || {};
+    openAsk = d.ask_id || null;
+    $("askq").textContent = r.text + (d.default ? ` (if nobody answers: ${d.default})` : "");
+    const holder = $("askimg"); holder.textContent = "";
+    if (d.image_id) { const img = document.createElement("img"); holder.appendChild(img); loadImage(img, d.image_id); }
     const box = $("askopts"); box.textContent = "";
-    const opts = Array.isArray((r.data || {}).options) ? r.data.options : [];
     const submit = async (answer, el) => {
       if (!openAsk) return;
       el.disabled = true;
-      try {
-        await request("tools/call", { name: "answer_task",
-          arguments: { task_id: taskId, ask_id: openAsk, answer: String(answer) } });
-      } catch (e) { $("note").textContent = "Couldn't send the answer"; el.disabled = false; return; }
-      $("ask").hidden = true; openAsk = null; poll();
+      try { await call("answer_task", { task_id: taskId, ask_id: openAsk, answer: String(answer) }); }
+      catch (e) { $("note").textContent = "Couldn't send the answer: " + e.message; el.disabled = false; return; }
+      $("ask").hidden = true; openAsk = null;
     };
+    const opts = Array.isArray(d.options) ? d.options : [];
     if (opts.length) {
-      for (const o of opts) {
-        const b = document.createElement("button"); b.textContent = String(o);
-        b.addEventListener("click", () => submit(o, b)); box.appendChild(b);
-      }
+      for (const o of opts) { const b = document.createElement("button"); b.textContent = String(o);
+        if (o === d.default) b.className = "primary";
+        b.addEventListener("click", () => submit(o, b)); box.appendChild(b); }
     } else {
       const input = document.createElement("input"); input.maxLength = 500;
       const b = document.createElement("button"); b.textContent = "Send";
@@ -89,73 +148,145 @@
     $("ask").hidden = false;
   }
 
-  function onToolResult(result) {
-    const sc = result && result.structuredContent;
-    if (!sc || !sc.task_id || sc.task_id === taskId) return;
-    taskId = sc.task_id; afterSeq = 0;
-    $("steps").textContent = ""; $("shots").textContent = ""; $("log").textContent = "";
-    $("title").textContent = sc.title || "Task";
-    poll();
+  function addTable(r) {
+    const d = r.data || {}, cols = d.columns || [], rows = d.rows || [];
+    const wrap = document.createElement("div");
+    const h = document.createElement("h3"); h.textContent = r.text; wrap.appendChild(h);
+    const t = document.createElement("table"), hr = document.createElement("tr");
+    for (const c of cols) { const th = document.createElement("th"); th.textContent = c; hr.appendChild(th); }
+    t.appendChild(hr);
+    for (const row of rows) {
+      const tr = document.createElement("tr");
+      row.forEach((v, i) => { const td = document.createElement("td");
+        td.textContent = typeof v === "number" ? v.toLocaleString() : String(v ?? "");
+        if (typeof v === "number") td.className = "num";
+        if (v === "check" || v === "wrong") td.style.color = "var(--bad)";
+        tr.appendChild(td); });
+      t.appendChild(tr);
+    }
+    wrap.appendChild(t); $("tables").appendChild(wrap);
+  }
+
+  function renderMetrics() {
+    const box = $("metrics"); box.textContent = "";
+    for (const [name, m] of metrics) {
+      const s = document.createElement("span");
+      const val = m.unit === "USD" ? `$${Number(m.value).toFixed(4)}` : Number(m.value).toLocaleString();
+      s.innerHTML = "<b></b> "; s.firstChild.textContent = name + ":";
+      s.appendChild(document.createTextNode(m.total ? `${val} of ${Number(m.total).toLocaleString()}` : val));
+      box.appendChild(s);
+      if (m.total) $("progress").style.width = Math.min(100, 100 * m.value / m.total) + "%";
+    }
   }
 
   function render(page) {
-    $("title").textContent = page.title;
-    const st = $("state"); st.textContent = page.state; st.className = "state " + page.state;
+    $("title").textContent = page.title + (page.attempt > 1 ? ` (try ${page.attempt})` : "");
+    state = page.state; openedAt = page.opened_at || openedAt;
+    const st = $("state"); st.textContent = LABELS[page.state] || page.state; st.className = "pill " + page.state;
+    if (TERMINAL.has(page.state) && openedAt) $("elapsed").textContent = "";
     $("cancel").hidden = TERMINAL.has(page.state) || page.cancel_requested;
-    if (page.cancel_requested && !TERMINAL.has(page.state)) $("note").textContent = "Cancel requested";
+    if (page.cancel_requested && !TERMINAL.has(page.state)) $("note").textContent = "Stopping…";
     if (page.dropped) $("note").textContent = page.dropped + " older records not shown";
+    if (page.error) { $("error").textContent = page.error; $("error").hidden = false; }
     for (const r of page.records) {
       if (r.kind === "step" || r.kind === "status") {
-        const li = document.createElement("li"); li.textContent = r.text; $("steps").appendChild(li);
-        li.scrollIntoView({ block: "nearest" });
+        const li = document.createElement("li"); li.textContent = r.text;
+        if (openedAt) { const d = Math.max(0, Math.round(r.ts - openedAt));
+          const s = document.createElement("span"); s.textContent = "+" + (d < 60 ? d + "s" : Math.floor(d / 60) + "m " + (d % 60) + "s");
+          li.appendChild(s); }
+        $("steps").appendChild(li); li.scrollIntoView({ block: "nearest" });
+        if (r.kind === "step") $("now").textContent = r.text;
       } else if (r.kind === "log") {
         $("log").textContent += r.text + "\n"; $("log").scrollTop = $("log").scrollHeight;
       } else if (r.kind === "image") {
-        const src = String((r.data || {}).src || "");
-        if (!/^(data:image\/|https:\/\/)/.test(src)) continue;  // only pictures, never scripts
+        const d = r.data || {};
         const fig = document.createElement("figure"), img = document.createElement("img");
-        img.src = src; img.alt = r.text; fig.appendChild(img);
+        img.alt = r.text; img.loading = "lazy"; fig.appendChild(img);
         const cap = document.createElement("figcaption"); cap.textContent = r.text; fig.appendChild(cap);
-        $("shots").appendChild(fig); fig.scrollIntoView({ inline: "end" });
+        fig.addEventListener("click", () => { const big = $("big"); big.textContent = "";
+          const b = document.createElement("img"); b.src = img.src; b.alt = r.text; big.appendChild(b);
+          big.hidden = false; b.addEventListener("click", () => { big.hidden = true; }); });
+        $("shots").appendChild(fig); fig.scrollIntoView({ inline: "end", block: "nearest" });
+        if (d.image_id) loadImage(img, d.image_id);
+        else if (/^(data:image\/|https:\/\/)/.test(String(d.src || ""))) img.src = d.src;
       } else if (r.kind === "ask") {
         showAsk(r);
-      } else if (r.kind === "metric" && r.data && r.data.total) {
-        $("progress").style.width = Math.min(100, 100 * r.data.value / r.data.total) + "%";
+      } else if (r.kind === "metric") {
+        metrics.set(r.text, r.data || {}); renderMetrics();
+      } else if (r.kind === "table") {
+        addTable(r);
+      } else if (r.kind === "check") {
+        const li = document.createElement("li"); li.className = (r.data || {}).ok ? "ok" : "no";
+        li.textContent = r.text + ((r.data || {}).detail ? ` (${r.data.detail})` : ""); $("checks").appendChild(li);
       }
     }
     if (page.state !== "input_required") { $("ask").hidden = true; openAsk = null; }
+    if (TERMINAL.has(page.state) && !summarySent) {
+      summarySent = true;
+      const steps = [...$("steps").children].map((li) => li.firstChild.textContent);
+      const text = `midflight task "${page.title}" ended ${page.state}. Last steps: ${steps.slice(-3).join("; ")}`;
+      request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {});
+    }
   }
 
-  async function poll() {
-    if (!taskId || polling) return;
-    polling = true; clearTimeout(timer);
+  async function poll(myGen) {
+    while (!torn && myGen === gen && taskId) {
+      try {
+        const page = await call("read_task_log", { task_id: taskId, after_seq: afterSeq, wait_seconds: 12 });
+        if (myGen !== gen) return;
+        failures = 0; $("reconnect").hidden = true;
+        render(page); afterSeq = page.next_seq;
+        if (TERMINAL.has(page.state)) { refreshTasks(); return; }
+      } catch (e) {
+        failures++;
+        if (failures >= 5) { $("note").textContent = "Lost contact with the server."; $("reconnect").hidden = false; return; }
+        $("note").textContent = "Lost contact with the server, trying again…";
+        await new Promise((r) => setTimeout(r, 1000 * 2 ** failures));
+      }
+    }
+  }
+
+  function watch(id, title) { reset(id, title); poll(gen); }
+
+  async function refreshTasks() {
     try {
-      const res = await request("tools/call",
-        { name: "read_task_log", arguments: { task_id: taskId, after_seq: afterSeq } });
-      const page = res.structuredContent || JSON.parse((res.content || [{}])[0].text || "{}");
-      if (res.isError) throw new Error("read failed");
-      render(page); afterSeq = page.next_seq;
-      if (!TERMINAL.has(page.state)) timer = setTimeout(poll, page.records.length ? 600 : 1500);
-    } catch (e) {
-      $("note").textContent = "Lost contact with the server, retrying";
-      timer = setTimeout(poll, 4000);
-    } finally { polling = false; }
+      const r = await call("list_my_tasks", { limit: 10 });
+      const sel = $("tasks"), list = r.tasks || [];
+      sel.textContent = "";
+      for (const t of list) { const o = document.createElement("option"); o.value = t.task_id;
+        o.textContent = `${t.title} (${LABELS[t.state] || t.state})`; if (t.task_id === taskId) o.selected = true; sel.appendChild(o); }
+      sel.hidden = list.length < 2;
+    } catch (e) { /* the list is optional */ }
   }
-
+  $("tasks").addEventListener("change", (e) => watch(e.target.value, e.target.selectedOptions[0].textContent));
+  $("reconnect").addEventListener("click", () => { failures = 0; $("reconnect").hidden = true; poll(gen); });
   $("cancel").addEventListener("click", async () => {
     $("cancel").disabled = true;
-    try { await request("tools/call", { name: "request_cancel", arguments: { task_id: taskId } }); }
-    finally { $("cancel").disabled = false; poll(); }
+    try { await call("request_cancel", { task_id: taskId }); $("note").textContent = "Stopping…"; }
+    catch (e) { $("note").textContent = "Couldn't cancel: " + e.message; }
+    finally { $("cancel").disabled = false; }
   });
+
+  function onToolResult(result) {
+    const sc = result && result.structuredContent;
+    if (!sc || !sc.task_id || sc.task_id === taskId) return;
+    watch(sc.task_id, sc.title); refreshTasks();
+  }
 
   window.addEventListener("message", (ev) => {
     if (ev.source !== window.parent) return;
     const m = ev.data; if (!m || m.jsonrpc !== "2.0") return;
-    if (m.id !== undefined && pending.has(m.id)) {
+    if (m.id !== undefined && pending.has(m.id) && !m.method) {
       const p = pending.get(m.id); pending.delete(m.id);
       m.error ? p.reject(m.error) : p.resolve(m.result);
     } else if (m.method === "ui/notifications/tool-result") {
       onToolResult(m.params);
+    } else if (m.method === "ui/notifications/tool-cancelled") {
+      $("note").textContent = "The host cancelled this call.";
+    } else if (m.method === "ui/notifications/host-context-changed") {
+      const theme = m.params && m.params.theme; if (theme) document.documentElement.style.colorScheme = theme;
+    } else if (m.method === "ui/resource-teardown") {
+      torn = true; if (m.id !== undefined) send({ id: m.id, result: {} });
     }
   });
 
@@ -164,11 +295,14 @@
 
   request("ui/initialize", {
     protocolVersion: "2026-01-26",
-    clientInfo: { name: "midflight", version: "0.1.0" },
+    clientInfo: { name: "midflight", version: "0.2.0" },
     capabilities: {},
     appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
-  }).then(() => { notify("ui/notifications/initialized"); $("state").textContent = "waiting"; })
-    .catch(() => { $("note").textContent = "This host didn't start the view."; });
+  }).then((res) => {
+    const theme = res && res.hostContext && res.hostContext.theme;
+    if (theme) document.documentElement.style.colorScheme = theme;
+    notify("ui/notifications/initialized"); $("state").textContent = "waiting";
+  }).catch(() => { $("note").textContent = "This host didn't start the view."; });
 })();
 </script>
 </body>

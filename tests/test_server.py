@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import pytest
 from fastmcp import Client
 from fastmcp_tasks import call_tool_task
 
@@ -106,4 +107,102 @@ async def test_health_check_answers_ok() -> None:
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
         response = await http.get("/healthz")
     assert response.status_code == 200
-    assert response.text == "ok"
+    assert response.json()["status"] == "ok"
+
+
+async def test_cancel_mid_step_ends_with_a_clean_result() -> None:
+    log = InMemoryTaskLog()
+    async with Client(_server(log)) as client:
+        task = await call_tool_task(client, "demo_run", {"steps": 3, "seconds_per_step": 20})
+        for _ in range(200):
+            if await log.latest("anonymous") == task.task_id:
+                break
+            await asyncio.sleep(0.02)
+        started = asyncio.get_running_loop().time()
+        await client.call_tool("request_cancel", {"task_id": task.task_id})
+        result = await asyncio.wait_for(task.result(), timeout=10)
+        assert asyncio.get_running_loop().time() - started < 5
+        assert "Stopped by you after step 1" in str(result.data)
+        assert (await log.read(task.task_id, "anonymous")).state == "cancelled"
+
+
+async def test_unanswered_question_goes_with_the_default() -> None:
+    from midflight.sdk.reporter import LIMITS
+
+    log = InMemoryTaskLog()
+    before = LIMITS.ask_timeout_seconds
+    async with Client(_server(log)) as client:
+        LIMITS.ask_timeout_seconds = 0.3
+        try:
+            task = await call_tool_task(
+                client, "demo_run", {"steps": 2, "seconds_per_step": 0.01, "ask": True}
+            )
+            result = await asyncio.wait_for(task.result(), timeout=10)
+        finally:
+            LIMITS.ask_timeout_seconds = before
+    assert "finished 2 steps" in str(result.data)
+    page = await log.read(task.task_id, "anonymous")
+    assert any("No answer in time" in r.text for r in page.records)
+
+
+async def test_plain_call_question_never_hangs() -> None:
+    from midflight.sdk.reporter import LIMITS
+
+    log = InMemoryTaskLog()
+    before = LIMITS.ask_timeout_seconds
+    async with Client(_server(log)) as client:
+        LIMITS.ask_timeout_seconds = 0.3
+        try:
+            result = await asyncio.wait_for(
+                client.call_tool("demo_run", {"steps": 2, "seconds_per_step": 0.01, "ask": True}),
+                timeout=10,
+            )
+        finally:
+            LIMITS.ask_timeout_seconds = before
+    assert "finished 2 steps" in str(result.data)
+
+
+async def test_too_many_running_tasks_is_refused() -> None:
+    log = InMemoryTaskLog()
+    server = build_server(Settings(max_running_per_owner=1), log=log)
+    async with Client(server) as client:
+        first = await call_tool_task(client, "demo_run", {"steps": 3, "seconds_per_step": 1})
+        for _ in range(200):
+            if await log.latest("anonymous") == first.task_id:
+                break
+            await asyncio.sleep(0.02)
+        second = await call_tool_task(client, "demo_run", {"steps": 1, "seconds_per_step": 0})
+        with pytest.raises(Exception):  # noqa: B017 - the error type depends on the client
+            await asyncio.wait_for(second.result(), timeout=10)
+        await client.call_tool("request_cancel", {"task_id": first.task_id})
+
+
+async def test_long_poll_waits_for_a_new_record() -> None:
+    log = InMemoryTaskLog()
+    await log.open("t1", "anonymous", "Job")
+    await log.beat("t1")
+    async with Client(_server(log)) as client:
+
+        async def later() -> None:
+            await asyncio.sleep(0.4)
+            await log.append("t1", "log", "hello")
+
+        writer = asyncio.create_task(later())
+        page = await client.call_tool(
+            "read_task_log", {"task_id": "t1", "after_seq": 0, "wait_seconds": 5}
+        )
+        await writer
+    assert page.structured_content is not None
+    assert [r["text"] for r in page.structured_content["records"]] == ["hello"]
+
+
+def test_sign_in_needs_its_settings() -> None:
+    from midflight.auth import AuthConfigError, make_auth
+
+    assert make_auth(Settings()) is None
+    with pytest.raises(AuthConfigError):
+        make_auth(Settings(auth="github"))
+    with pytest.raises(AuthConfigError):
+        make_auth(
+            Settings(auth="okta", auth_client_id="x", auth_client_secret="y", base_url="https://x")
+        )
