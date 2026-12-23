@@ -85,7 +85,12 @@ async def test_smudged_total_asks_and_uses_the_answer(tmp_path: Path) -> None:
         result = str((await task.result()).data)
         assert "1 total set by you" in result
         passed, total = re.search(r"(\d+) of (\d+) checks pass", result).groups()  # type: ignore[union-attr]
-        assert passed == total == "30", result
+        if passed != total or total != "30":
+            page = await log.read(task.task_id, "anonymous", limit=500)
+            lines = [
+                f"{r.kind}: {r.text}" for r in page.records if r.kind not in ("image", "table")
+            ]
+            raise AssertionError(result + "\n" + "\n".join(lines))
 
 
 async def test_unknown_sample_and_private_url_are_refused(tmp_path: Path) -> None:
