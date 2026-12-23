@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 from typing import Any
 
@@ -82,8 +83,9 @@ async def test_smudged_total_asks_and_uses_the_answer(tmp_path: Path) -> None:
             {"task_id": task.task_id, "ask_id": ask["ask_id"], "answer": "Use the computed total"},
         )
         result = str((await task.result()).data)
-        assert "30 of 30 checks pass" in result
         assert "1 total set by you" in result
+        passed, total = re.search(r"(\d+) of (\d+) checks pass", result).groups()  # type: ignore[union-attr]
+        assert passed == total == "30", result
 
 
 async def test_unknown_sample_and_private_url_are_refused(tmp_path: Path) -> None:

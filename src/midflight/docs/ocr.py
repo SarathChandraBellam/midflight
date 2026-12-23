@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -11,6 +12,10 @@ import cv2
 import numpy as np
 import pytesseract
 from PIL import Image, ImageDraw
+
+# Tesseract's OpenMP threads make it slower on small machines, and can change
+# what it reads from run to run. One thread per page is faster and repeatable.
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 
 
 @dataclass
